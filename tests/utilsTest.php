@@ -333,6 +333,6 @@ class utilsTest extends TestCase
 
         $result = $generic->getExpectationsReal();
         $constants = $result['TorneLIB\Exception\Constants'];
-        static::assertTrue(count($result)>=1 && (bool)preg_match('/^6.1/', $constants));
+        static::assertTrue(count($result) >= 1 && (bool)preg_match('/^6.1/', $constants));
     }
 }

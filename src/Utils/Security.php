@@ -334,7 +334,7 @@ class Security
      */
     public static function getIsSafe()
     {
-        return self::getIsSafe();
+        return (new Security())->getSafeMode();
     }
 
     /**
