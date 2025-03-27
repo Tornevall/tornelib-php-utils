@@ -1,6 +1,6 @@
 <?php
 /**
- * Copyright © Tomas Tornevall / Tornevall Networks. All rights reserved.
+ * Copyright © Thomas Tornevall / Tornevall Networks. All rights reserved.
  * See LICENSE.md for license details.
  */
 
@@ -13,9 +13,9 @@ use TorneLIB\Exception\Constants;
 use TorneLIB\Exception\ExceptionHandler;
 
 /**
- * Class Generic Generic functions
+ * Class Generic functions
  * @package TorneLIB\Utils
- * @version 6.1.18
+ * @version 6.1.21
  */
 class Generic
 {
@@ -139,6 +139,20 @@ class Generic
     }
 
     /**
+     * What we did expect, but received.
+     * @return array
+     * @throws ExceptionHandler
+     * @throws ReflectionException
+     * @since 6.1.19
+     */
+    public function getExpectationsReal()
+    {
+        // Run expectations first.
+        $this->getExpectedVersions();
+        return $this->expectedReality;
+    }
+
+    /**
      * Check all required versions and expect them to match or be above expected release.
      * Works with Classname-based version tag or composer.json.
      *
@@ -212,63 +226,28 @@ class Generic
     }
 
     /**
-     * What we did expect, but received.
-     * @return array
+     * Using both class and composer.json to discover version (in case that composer.json are removed in a "final").
+     *
+     * @param string $composerLocation
+     * @param int $composerDepth
+     * @param string $className
+     * @return string|null
      * @throws ExceptionHandler
      * @throws ReflectionException
-     * @since 6.1.19
+     * @since 6.1.7
      */
-    public function getExpectationsReal()
+    public function getVersionByAny($composerLocation = '', $composerDepth = 3, $className = '')
     {
-        // Run expectations first.
-        $this->getExpectedVersions();
-        return $this->expectedReality;
-    }
+        $return = null;
 
-    /**
-     * @return array
-     * @since 6.1.18
-     */
-    public function getExpectationList()
-    {
-        return is_array($this->expectReleases) ? $this->expectReleases : [];
-    }
+        $byComposer = $this->getVersionByComposer($composerLocation, $composerDepth);
+        $byClass = $this->getVersionByClassDoc($className);
 
-    /**
-     * @param $composerLocation
-     * @return mixed|string
-     * @throws ExceptionHandler
-     * @since 6.1.13
-     */
-    public function getComposerShortName($composerLocation)
-    {
-        return $this->getNameEntry('name', $composerLocation);
-    }
-
-    /**
-     * @param $part
-     * @param $composerLocation
-     * @return mixed|string
-     * @throws ExceptionHandler
-     * @since 6.1.13
-     */
-    private function getNameEntry($part, $composerLocation)
-    {
-        $return = '';
-        $this->composerNameEntry = explode('/', $this->getComposerTag($composerLocation, 'name'), 2);
-
-        switch ($part) {
-            case 'name':
-                if (isset($this->composerNameEntry[1])) {
-                    $return = $this->composerNameEntry[1];
-                }
-                break;
-            case 'vendor':
-                if (isset($this->composerNameEntry[0])) {
-                    $return = $this->composerNameEntry[0];
-                }
-                break;
-            default:
+        // Composer always have higher priority.
+        if (!empty($byComposer)) {
+            $return = $byComposer;
+        } elseif (!empty($byClass)) {
+            $return = $byClass;
         }
 
         return $return;
@@ -276,49 +255,22 @@ class Generic
 
     /**
      * @param $location
-     * @param $tag
+     * @param int $maxDepth Default is 3.
      * @return string
      * @throws ExceptionHandler
      * @since 6.1.3
      */
-    public function getComposerTag($location, $tag)
+    public function getVersionByComposer($location, $maxDepth = 3)
     {
         $return = '';
 
-        if (empty($this->composerData)) {
-            $this->getComposerConfig($location);
-        }
-
-        if (isset($this->composerData->{$tag})) {
-            $return = $this->composerData->{$tag};
+        if (!empty(($this->getComposerConfig($location, $maxDepth))) && !$this->isOpenBaseDirException()) {
+            $return = $this->getComposerTag($this->composerLocation, 'version');
         } elseif ($this->isOpenBaseDirException()) {
             $return = $this->getOpenBaseDirExceptionString();
         }
 
-        return (string)$return;
-    }
-
-    /**
-     * @return $this
-     * @since 6.1.4
-     */
-    private function getInternalErrorHandler()
-    {
-        if (!is_null($this->internalErrorHandler)) {
-            restore_error_handler();
-            $this->internalErrorHandler = null;
-        }
-
-        $this->internalErrorHandler = set_error_handler(function ($errNo, $errStr) {
-            if (empty($this->internalExceptionMessage)) {
-                $this->internalExceptionCode = $errNo;
-                $this->internalExceptionMessage = $errStr;
-            }
-            restore_error_handler();
-            return $errNo === 2 && (bool)preg_match('/open_basedir/', $errStr) ? true : false;
-        }, E_WARNING);
-
-        return $this;
+        return $return;
     }
 
     /**
@@ -366,18 +318,32 @@ class Generic
 
         $this->getComposerConfigData($composerLocation);
 
+        restore_error_handler();
+
         return $this->composerLocation;
     }
 
     /**
-     * Exception string that is used in several places that will mark up if the running methods have
-     * had problems with open_basedir security.
-     * @return string
-     * @since 6.1.15
+     * @return $this
+     * @since 6.1.4
      */
-    private function getOpenBaseDirExceptionString()
+    private function getInternalErrorHandler()
     {
-        return 'N/A (open_basedir security active)';
+        if (!is_null($this->internalErrorHandler)) {
+            restore_error_handler();
+            $this->internalErrorHandler = null;
+        }
+
+        $this->internalErrorHandler = set_error_handler(function ($errNo, $errStr) {
+            if (empty($this->internalExceptionMessage)) {
+                $this->internalExceptionCode = $errNo;
+                $this->internalExceptionMessage = $errStr;
+            }
+            restore_error_handler();
+            return $errNo === 2 && (bool)preg_match('/open_basedir/', $errStr) ? true : false;
+        }, E_WARNING);
+
+        return $this;
     }
 
     /**
@@ -409,6 +375,17 @@ class Generic
     private function hasInternalException()
     {
         return !empty($this->internalExceptionMessage);
+    }
+
+    /**
+     * Exception string that is used in several places that will mark up if the running methods have
+     * had problems with open_basedir security.
+     * @return string
+     * @since 6.1.15
+     */
+    private function getOpenBaseDirExceptionString()
+    {
+        return 'N/A (open_basedir security active)';
     }
 
     /**
@@ -445,62 +422,27 @@ class Generic
     }
 
     /**
-     * @param $composerLocation
-     * @return mixed|string
-     * @throws ExceptionHandler
-     * @since 6.1.13
-     */
-    public function getComposerVendor($composerLocation)
-    {
-        return $this->getNameEntry('vendor', $composerLocation);
-    }
-
-    /**
-     * Using both class and composer.json to discover version (in case that composer.json are removed in a "final").
-     *
-     * @param string $composerLocation
-     * @param int $composerDepth
-     * @param string $className
-     * @return string|null
-     * @throws ExceptionHandler
-     * @throws ReflectionException
-     * @since 6.1.7
-     */
-    public function getVersionByAny($composerLocation = '', $composerDepth = 3, $className = '')
-    {
-        $return = null;
-
-        $byComposer = $this->getVersionByComposer($composerLocation, $composerDepth);
-        $byClass = $this->getVersionByClassDoc($className);
-
-        // Composer always have higher priority.
-        if (!empty($byComposer)) {
-            $return = $byComposer;
-        } elseif (!empty($byClass)) {
-            $return = $byClass;
-        }
-
-        return $return;
-    }
-
-    /**
      * @param $location
-     * @param int $maxDepth Default is 3.
+     * @param $tag
      * @return string
      * @throws ExceptionHandler
      * @since 6.1.3
      */
-    public function getVersionByComposer($location, $maxDepth = 3)
+    public function getComposerTag($location, $tag)
     {
         $return = '';
 
-        if (!empty(($this->getComposerConfig($location, $maxDepth))) && !$this->isOpenBaseDirException()) {
-            $return = $this->getComposerTag($this->composerLocation, 'version');
+        if (empty($this->composerData)) {
+            $this->getComposerConfig($location);
+        }
+
+        if (isset($this->composerData->{$tag})) {
+            $return = $this->composerData->{$tag};
         } elseif ($this->isOpenBaseDirException()) {
             $return = $this->getOpenBaseDirExceptionString();
         }
 
-        return $return;
+        return (string)$return;
     }
 
     /**
@@ -574,7 +516,8 @@ class Generic
         $item,
         $functionName,
         $className = ''
-    ) {
+    )
+    {
         if (empty($className)) {
             $className = __CLASS__;
         }
@@ -591,6 +534,66 @@ class Generic
         }
 
         return (string)$return;
+    }
+
+    /**
+     * @return array
+     * @since 6.1.18
+     */
+    public function getExpectationList()
+    {
+        return is_array($this->expectReleases) ? $this->expectReleases : [];
+    }
+
+    /**
+     * @param $composerLocation
+     * @return mixed|string
+     * @throws ExceptionHandler
+     * @since 6.1.13
+     */
+    public function getComposerShortName($composerLocation)
+    {
+        return $this->getNameEntry('name', $composerLocation);
+    }
+
+    /**
+     * @param $part
+     * @param $composerLocation
+     * @return mixed|string
+     * @throws ExceptionHandler
+     * @since 6.1.13
+     */
+    private function getNameEntry($part, $composerLocation)
+    {
+        $return = '';
+        $this->composerNameEntry = explode('/', $this->getComposerTag($composerLocation, 'name'), 2);
+
+        switch ($part) {
+            case 'name':
+                if (isset($this->composerNameEntry[1])) {
+                    $return = $this->composerNameEntry[1];
+                }
+                break;
+            case 'vendor':
+                if (isset($this->composerNameEntry[0])) {
+                    $return = $this->composerNameEntry[0];
+                }
+                break;
+            default:
+        }
+
+        return $return;
+    }
+
+    /**
+     * @param $composerLocation
+     * @return mixed|string
+     * @throws ExceptionHandler
+     * @since 6.1.13
+     */
+    public function getComposerVendor($composerLocation)
+    {
+        return $this->getNameEntry('vendor', $composerLocation);
     }
 
     /**
